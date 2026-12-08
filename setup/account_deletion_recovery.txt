@@ -1,0 +1,9 @@
+If deletion fails partway through, the account stays suspended/deleting and Auth may be disabled.
+A project owner with authorized Admin SDK access must verify the UID and finish the requested deletion:
+- Remove leaderboard/{uid}, playerDirectory/{uid}, and friendships whose members include uid.
+- Remove evidence/{uid}/ in all configured or historical Storage buckets.
+- Recursively delete users/{uid}, including all nested subcollections; deleting just the parent is insufficient.
+- Delete the Firebase Authentication user if still present. Keep a minimal accountControls/{uid}
+  tombstone with suspended=true and deleting=true to prevent stale credentials from re-creating data.
+- Do not restore a deletion-locked account with the ordinary suspension editor. Verify the user's
+  deletion request before any destructive operation. No automatic production cleanup was run here.

@@ -1,0 +1,23 @@
+STAGING / LIVE INTEGRATION CHECKLIST (not run in this environment)
+Use a non-admin test account and separate admin account. Use dummy photo evidence.
+[ ] flutter analyze, Android and Chrome builds, login, existing inventory/streaks/pending chest migrated.
+[ ] Functions all deployed in asia-southeast1, App Check invalid requests rejected.
+[ ] Ordinary user denied direct Firestore writes to progress/AI attempts/activity/transactions.
+[ ] Ordinary user denied direct settings writes, admin callables and other users' evidence.
+[ ] Ordinary user cannot set arbitrary XP/token/skin, unsupported callable action rejects.
+[ ] Buy chest with correct balance/quantity, try forged quantity/price and stale revision.
+[ ] Multiple clients opening/collecting same chest: only one consumes/collects it.
+[ ] Force known test reward via admin weights (restore original weights afterward), confirm visual odds.
+[ ] Set seasonal availability off, check existing chest still opens and purchase is blocked.
+[ ] Check all three chest animation speeds, audio and background music after server award.
+[ ] Change task limit, timer, coin/XP values, validate new assignments and next-PHT-day limit.
+[ ] Change device clock/time zone: server still determines day, rewards and deadlines.
+[ ] Submit valid photo; server approval, XP/coins/chest, history and leaderboard update atomically.
+[ ] Submit unrelated photo; reason recorded, no reward; repeat identical bytes; rejected before AI.
+[ ] Try repeated submits inside cooldown, quota cap, provider failure and cross-midnight submission.
+[ ] Test cloud photo opt-in/off, private read owner/admin only, review note does not grant rewards.
+[ ] Check admin metrics and configured odds using controlled transactions, monitor billing.
+[ ] Forgot password email, change password, verify email, edit username, suspend/restore test account.
+[ ] Account deletion of disposable test account only; inspect Auth, profile/subcollections, friends,
+    leaderboard, directory, bucket and tombstone. Do not test on a real existing account.
+[ ] Restore original test configuration; verify App Check production provider on Android.

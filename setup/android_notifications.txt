@@ -1,0 +1,31 @@
+ANDROID LOCAL NOTIFICATIONS — flutter_local_notifications 19.5.0
+Reference: https://pub.dev/packages/flutter_local_notifications/versions/19.5.0
+
+The web version works without these native edits. To build Android, merge the following into your existing project (do not duplicate existing blocks).
+
+android/app/src/main/AndroidManifest.xml
+Inside <manifest> but outside <application>, add if absent:
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+Inside <application>, add:
+<receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+<receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+    <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+        <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+        <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+    </intent-filter>
+</receiver>
+
+For android/app/build.gradle.kts (Kotlin DSL), merge inside existing android/compileOptions:
+    isCoreLibraryDesugaringEnabled = true
+Inside existing dependencies block (or add one outside android):
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+For Groovy build.gradle:
+    coreLibraryDesugaringEnabled true
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+Use compileSdk at least 35 and Android Gradle Plugin at least 8.6.0; keep any higher current versions. Use Java 11 or higher and compatible Kotlin target; do not downgrade existing configuration. Keep @mipmap/ic_launcher from resource shrinking in release builds. See official plugin README for full native setup.
+
+Run on Android. Profile > Notifications > Android daily reminder. Approve notification permission. Inexact scheduling is intentional; no exact alarm permissions required. Generic reminder at approximately 7 PM. Background restrictions on some Android devices may delay delivery. Test before release. This does not implement FCM or background web notifications.
