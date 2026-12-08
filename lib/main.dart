@@ -2807,7 +2807,7 @@ Future<void> toggleWeaponEquip(WeaponItem weapon) async {
     }
   });
 }
-  static const String _proofModel = 'gemini-4-hydrogen';
+  static const String _proofModel = 'gemini-3.5-flash-lite';
 
   // The verdict is a prototype client-side check, not trusted anti-cheat.
   // Only send the captured image and task criteria, not user identifiers.
@@ -2851,7 +2851,7 @@ establish that the user personally did the activity.
     );
     final response = await model.generateContent([
       ai.Content.multi([ai.TextPart(prompt), ai.InlineDataPart(mimeType, bytes)]),
-    ]).timeout(const Duration(seconds: 60));
+    ]).timeout(const Duration(seconds: 120));
     final verdict = response.text?.trim().toUpperCase();
     if (verdict != 'APPROVED' && verdict != 'REJECTED') {
       throw StateError('AI did not return a valid decision.');
@@ -2941,9 +2941,19 @@ establish that the user personally did the activity.
     setState(() { _verifyingPhoto = true; });
     try {
       final verdict = await _checkPhoto(task, photo);
+      debugPrint('Gemini verdict: $verdict');
+
       if (!mounted || FirebaseAuth.instance.currentUser?.uid != widget.userId) return;
-      final attemptId = await _recordVerification(task, submittedDay, verdict, photo, saveMedia);
-      if (!mounted || FirebaseAuth.instance.currentUser?.uid != widget.userId) return;
+
+      debugPrint('Saving verification to Firestore...');
+
+     final attemptId = await _recordVerification(
+     task, submittedDay, verdict, photo, saveMedia
+);
+
+debugPrint('Verification saved successfully: $attemptId');
+
+if (!mounted || FirebaseAuth.instance.currentUser?.uid != widget.userId) return;
       if (verdict != 'APPROVED') {
         showProfileNotice('Photo rejected: it does not clearly match the task. Please try again.');
         return;
@@ -2969,8 +2979,9 @@ establish that the user personally did the activity.
       if (!saved || !mounted) return;
       showProfileNotice('AI approved! +${task.xp} XP, +$rewardCoins coins, +1 chest.'
           '${wasLate ? " Late submission." : ""}');
-    } catch (error) {
-      debugPrint('Photo verification failed: $error');
+    } catch (error, stackTrace) {
+  debugPrint('Photo verification failed: $error');
+  debugPrint('Stack trace: $stackTrace');
       if (mounted) {
         showProfileNotice('Could not verify the photo. Check your connection, App Check setup, and AI quota, then try again. No reward was issued by this failed verification.');
       }
