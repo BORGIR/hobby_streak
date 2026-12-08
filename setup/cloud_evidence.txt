@@ -1,0 +1,17 @@
+PHOTO-ONLY OPTIONAL CLOUD EVIDENCE
+Requires a Blaze Firebase Storage bucket, owner authorization and suitable privacy policy.
+1. Create or locate the private bucket in Firebase > Storage. Copy its exact name (not URL).
+2. In functions/.env.hobby-streak-664c2 set EVIDENCE_BUCKET=<exact bucket name>.
+   Include GEMINI_MODEL=gemini-3.1-flash-lite or your tested model. Never put a secret here.
+3. Ensure the functions runtime service account has scoped access to this evidence bucket.
+   Deploy functions again if changing the bucket. Publish storage.rules; only owner/admin may read
+   individual objects, all client writes are denied; the trusted server writes the inspected bytes.
+4. Keep firebase_options.dart pointed to the same bucket (FlutterFire configure if required).
+5. Run flutter run -d chrome --web-port=8080 --dart-define=CLOUD_EVIDENCE_ENABLED=true
+   For Android add the same --dart-define flag. The app asks for separate storage consent.
+6. Inspect verificationAttempts photoPath/mediaStatus, evidence/{uid}/{attemptId}/photo and admin review.
+   Use dummy non-sensitive photos. Configure a retention lifecycle with project owner; consider 30 days.
+   Removed media may still have a history record. Do not share access tokens or public links.
+7. Existing storage data: set exact bucket name even if new uploads are disabled so account deletion
+   can delete existing media. Multiple historical buckets require manual cleanup. The update does
+   not enable Storage or change billing itself. No video submission is provided.

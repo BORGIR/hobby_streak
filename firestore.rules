@@ -1,0 +1,429 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.get('admin', false) == true;
+    }
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+    function activeOwner(uid) {
+      return owner(uid) && (!exists(/databases/$(database)/documents/accountControls/$(uid))
+        || get(/databases/$(database)/documents/accountControls/$(uid)).data.suspended == false);
+    }
+    match /accountControls/{uid} {
+      allow get: if owner(uid) || isAdmin();
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['suspended', 'reason', 'updatedAt', 'adminUid'])
+        && request.resource.data.suspended is bool
+        && request.resource.data.reason is string && request.resource.data.reason.size() <= 200
+        && request.resource.data.adminUid == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    match /systemSettings/taskCatalog {
+      allow get: if request.auth != null;
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['disabledIds', 'updatedAt', 'adminUid'])
+        && request.resource.data.disabledIds is list
+        && request.resource.data.disabledIds.size() <= 12
+        && request.resource.data.disabledIds.toSet().size() == request.resource.data.disabledIds.size()
+        && request.resource.data.disabledIds.hasOnly(['writing_paragraph', 'writing_gratitude', 'writing_story', 'writing_goal', 'writing_description', 'writing_poem', 'writing_reflection', 'writing_letter', 'drawing_sketch', 'drawing_leaf', 'drawing_cup', 'drawing_house', 'drawing_flower', 'drawing_fruit', 'drawing_shapes', 'drawing_face', 'photo_creative', 'photo_texture', 'photo_shadow', 'photo_reflection', 'photo_color', 'photo_symmetry', 'photo_closeup', 'photo_pattern', 'origami_shape', 'origami_plane', 'origami_boat', 'origami_heart', 'origami_fan', 'origami_hat', 'origami_bookmark', 'origami_envelope'])
+        && request.resource.data.disabledIds.toSet().intersection(['writing_paragraph','writing_gratitude','writing_story','writing_goal','writing_description','writing_poem','writing_reflection','writing_letter'].toSet()).size() <= 3
+        && request.resource.data.disabledIds.toSet().intersection(['drawing_sketch','drawing_leaf','drawing_cup','drawing_house','drawing_flower','drawing_fruit','drawing_shapes','drawing_face'].toSet()).size() <= 3
+        && request.resource.data.disabledIds.toSet().intersection(['photo_creative','photo_texture','photo_shadow','photo_reflection','photo_color','photo_symmetry','photo_closeup','photo_pattern'].toSet()).size() <= 3
+        && request.resource.data.disabledIds.toSet().intersection(['origami_shape','origami_plane','origami_boat','origami_heart','origami_fan','origami_hat','origami_bookmark','origami_envelope'].toSet()).size() <= 3
+        && request.resource.data.adminUid == request.auth.uid && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+    function validHistory(uid, id, d) {
+      let before = get(/databases/$(database)/documents/users/$(uid)/progress/current).data;
+      let after = getAfter(/databases/$(database)/documents/users/$(uid)/progress/current).data;
+      return d.keys().hasAll(['kind','itemId','label','quantity','revision','day','coinDelta','xpDelta','restoreDelta','regularChestDelta','halloweenChestDelta','christmasChestDelta','createdAt'])
+        && d.itemId is string && d.itemId.size() > 0 && d.itemId.size() <= 100
+        && d.label is string && d.label.size() > 0 && d.label.size() <= 160
+        && d.quantity is int && d.quantity > 0 && validCounter(d.quantity)
+        && d.revision is int && d.revision == after.revision && after.revision == before.revision + 1
+        && id == string(d.revision) && d.day == after.taskDay && validDay(d.day)
+        && d.coinDelta == after.tokens - before.tokens && d.xpDelta == after.xp - before.xp
+        && d.restoreDelta == after.restoresLeft - before.restoresLeft
+        && d.regularChestDelta == after.availableChests - before.availableChests
+        && d.halloweenChestDelta == after.get('halloweenChests', 0) - before.get('halloweenChests', 0)
+        && d.christmasChestDelta == after.get('christmasChests', 0) - before.get('christmasChests', 0)
+        && d.createdAt == request.time && after.updatedAt == request.time;
+    }
+    function validActivity(uid, d) {
+      let attempt = get(/databases/$(database)/documents/users/$(uid)/verificationAttempts/$(d.attemptId)).data;
+      let before = get(/databases/$(database)/documents/users/$(uid)/progress/current).data;
+      let after = getAfter(/databases/$(database)/documents/users/$(uid)/progress/current).data;
+      return d.kind == 'task_completed' && d.quantity == 1 && d.late is bool
+        && d.attemptId is string && d.attemptId.size() <= 100
+        && attempt.verdict == 'APPROVED' && attempt.taskDay == d.day && attempt.taskId == d.itemId
+        && d.itemId in after.completedTasks && !(d.itemId in before.completedTasks)
+        && d.xpDelta in [20,25] && d.coinDelta == (d.late ? 2 : 5)
+        && d.restoreDelta == 0 && after.availableChests == before.availableChests + 1;
+    }
+    function validMedia(uid, attemptId, d) {
+      let photo = d.get('photoPath', '');
+      let video = d.get('videoPath', '');
+      let status = d.get('mediaStatus', 'not_saved');
+      return photo is string && video is string
+        && (photo == '' || photo == 'evidence/' + uid + '/' + attemptId + '/photo')
+        && (video == '' || video == 'evidence/' + uid + '/' + attemptId + '/video')
+        && ((status in ['not_saved','failed'] && photo == '' && video == '')
+          || (status in ['saved','partial'] && (photo != '' || video != '')));
+    }
+    function validProfile(d) {
+      return d.keys().hasAll(['name', 'isFemale', 'hobbies', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'isFemale', 'hobbies', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 30
+        && d.isFemale is bool
+        && d.hobbies is list && d.hobbies.size() >= 1 && d.hobbies.size() <= 4
+        && d.hobbies.hasOnly(['Writing', 'Drawing', 'Photography', 'Paper folding / origami'])
+        && d.createdAt is timestamp && d.updatedAt is timestamp;
+    }
+    // Private prototype game progress. Owner and authorized admin access is not anti-cheat.
+    function validCounter(n) {
+      return n is int && n >= 0 && n <= 2147483647;
+    }
+    function validDay(s) {
+      return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+    function weaponIds() {
+      return ['knife', 'sword', 'axe', 'scythe', 'ak47', 'm4a1', 'awp', 'shotgun'];
+    }
+    function skinIds() {
+      return ['gold_knife', 'gold_sword', 'gold_axe', 'gold_scythe', 'gold_ak47', 'gold_m4a1', 'gold_awp', 'gold_shotgun',
+        'halloween_knife', 'halloween_sword', 'halloween_axe', 'halloween_scythe', 'halloween_ak47', 'halloween_m4a1', 'halloween_awp', 'halloween_shotgun',
+        'christmas_knife', 'christmas_sword', 'christmas_axe', 'christmas_scythe', 'christmas_ak47', 'christmas_m4a1', 'christmas_awp', 'christmas_shotgun'];
+    }
+    // Extra copies are separate from the permanent owned skin IDs.
+    function validDuplicates(m, owned) {
+      return m is map && m.keys().hasOnly(owned) && m.keys().hasOnly(skinIds())
+        && (m.size() == 0 || (validCounter(m.get('gold_knife', 0))
+        && validCounter(m.get('gold_sword', 0))
+        && validCounter(m.get('gold_axe', 0))
+        && validCounter(m.get('gold_scythe', 0))
+        && validCounter(m.get('gold_ak47', 0))
+        && validCounter(m.get('gold_m4a1', 0))
+        && validCounter(m.get('gold_awp', 0))
+        && validCounter(m.get('gold_shotgun', 0))
+        && validCounter(m.get('halloween_knife', 0))
+        && validCounter(m.get('halloween_sword', 0))
+        && validCounter(m.get('halloween_axe', 0))
+        && validCounter(m.get('halloween_scythe', 0))
+        && validCounter(m.get('halloween_ak47', 0))
+        && validCounter(m.get('halloween_m4a1', 0))
+        && validCounter(m.get('halloween_awp', 0))
+        && validCounter(m.get('halloween_shotgun', 0))
+        && validCounter(m.get('christmas_knife', 0))
+        && validCounter(m.get('christmas_sword', 0))
+        && validCounter(m.get('christmas_axe', 0))
+        && validCounter(m.get('christmas_scythe', 0))
+        && validCounter(m.get('christmas_ak47', 0))
+        && validCounter(m.get('christmas_m4a1', 0))
+        && validCounter(m.get('christmas_awp', 0))
+        && validCounter(m.get('christmas_shotgun', 0))));
+    }
+    function validTaskId(id) {
+      return id is string && id.matches('^(writing_(paragraph|gratitude|story|goal|description|poem|reflection|letter)|drawing_(sketch|leaf|cup|house|flower|fruit|shapes|face)|photo_(creative|texture|shadow|reflection|color|symmetry|closeup|pattern)|origami_(shape|plane|boat|heart|fan|hat|bookmark|envelope))$');
+    }
+    function taskMatchesCategory(id, category) {
+      return (category == 'Writing' && id in ['writing_paragraph', 'writing_gratitude', 'writing_story', 'writing_goal', 'writing_description', 'writing_poem', 'writing_reflection', 'writing_letter'])
+        || (category == 'Drawing' && id in ['drawing_sketch', 'drawing_leaf', 'drawing_cup', 'drawing_house', 'drawing_flower', 'drawing_fruit', 'drawing_shapes', 'drawing_face'])
+        || (category == 'Photography' && id in ['photo_creative', 'photo_texture', 'photo_shadow', 'photo_reflection', 'photo_color', 'photo_symmetry', 'photo_closeup', 'photo_pattern'])
+        || (category == 'Paper folding / origami' && id in ['origami_shape', 'origami_plane', 'origami_boat', 'origami_heart', 'origami_fan', 'origami_hat', 'origami_bookmark', 'origami_envelope']);
+    }
+    function taskIdAt(d, i) {
+      return d.dailyTasks.size() > i ? d.dailyTasks[i].id : '';
+    }
+    function validTaskRow(row, completed) {
+      return row is map
+        && row.keys().hasAll(['id', 'deadlineMs', 'earnedCoins'])
+        && row.keys().hasOnly(['id', 'deadlineMs', 'earnedCoins'])
+        && validTaskId(row.id)
+        && row.deadlineMs is int
+        && row.deadlineMs > 0 && row.deadlineMs <= 253402300799999
+        && (row.id in completed ? row.earnedCoins in [2, 5] : row.earnedCoins == 0);
+    }
+    function validTaskRowAt(d, i) {
+      return d.dailyTasks.size() <= i || validTaskRow(d.dailyTasks[i], d.completedTasks);
+    }
+    function validTaskMembership(d) {
+      let ids = [taskIdAt(d, 0), taskIdAt(d, 1), taskIdAt(d, 2), taskIdAt(d, 3), taskIdAt(d, 4)];
+      return !('' in d.completedTasks)
+        && d.completedTasks.hasOnly(ids)
+        && ids.toSet().size() == (d.dailyTasks.size() == 5 ? 5 : d.dailyTasks.size() + 1);
+    }
+    function validTimedTasks(d) {
+      return d.dailyTasks is list && d.dailyTasks.size() <= 5
+        && d.completedTasks.size() <= 5
+        && d.completedTasks.toSet().size() == d.completedTasks.size()
+        && (d.dailyTasks.size() == 0 ? d.completedTasks.size() == 0 : (
+          validTaskRowAt(d, 0) && validTaskRowAt(d, 1) && validTaskRowAt(d, 2)
+          && validTaskRowAt(d, 3) && validTaskRowAt(d, 4) && validTaskMembership(d)));
+    }
+    function validDailyTasks(d) {
+      return d.completedTasks is list && (d.keys().hasAny(['dailyTasks'])
+        ? validTimedTasks(d)
+        : (d.completedTasks.size() <= 4
+          && d.completedTasks.hasOnly(['Writing', 'Drawing', 'Photography', 'Paper folding / origami'])));
+    }
+    function validProgress(d) {
+      let fields = ['xp', 'tokens', 'streak', 'restoresLeft', 'availableChests',
+        'ownedSkinIds', 'equippedWeaponIds', 'equippedItemByWeaponId',
+        'completedTasks', 'taskDay', 'lastCompletedDay', 'pendingChestPrizeId',
+        'revision', 'updatedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(['xp', 'tokens', 'streak', 'restoresLeft', 'availableChests',
+        'ownedSkinIds', 'equippedWeaponIds', 'equippedItemByWeaponId',
+        'completedTasks', 'taskDay', 'lastCompletedDay', 'pendingChestPrizeId',
+        'revision', 'updatedAt', 'halloweenChests', 'christmasChests', 'duplicateSkinCounts', 'dailyTasks'])
+        && validCounter(d.get('halloweenChests', 0)) && validCounter(d.get('christmasChests', 0))
+        && validCounter(d.xp) && validCounter(d.tokens) && validCounter(d.streak)
+        && validCounter(d.restoresLeft) && validCounter(d.availableChests)
+        && validCounter(d.revision)
+        && d.ownedSkinIds is list && d.ownedSkinIds.size() <= 24
+        && d.ownedSkinIds.hasOnly(skinIds())
+        && validDuplicates(d.get('duplicateSkinCounts', {}), d.ownedSkinIds)
+        && d.equippedWeaponIds is list && d.equippedWeaponIds.size() <= 8
+        && d.equippedWeaponIds.hasOnly(weaponIds())
+        && d.equippedItemByWeaponId is map
+        && d.equippedItemByWeaponId.keys().hasOnly(weaponIds())
+        && d.equippedItemByWeaponId.values().hasOnly(d.ownedSkinIds)
+        && validDailyTasks(d)
+        && validDay(d.taskDay)
+        && (d.lastCompletedDay == '' || validDay(d.lastCompletedDay))
+        && d.pendingChestPrizeId in ['', 'tokens_20', 'tokens_100', 'restore_1', 'chest_gold_m4a1',
+          'halloween_tokens_100', 'halloween_tokens_250', 'halloween_restore_3',
+          'christmas_tokens_100', 'christmas_tokens_250', 'christmas_restore_3',
+          'halloween_gold_knife', 'halloween_gold_sword', 'halloween_gold_axe', 'halloween_gold_scythe', 'halloween_gold_ak47', 'halloween_gold_m4a1', 'halloween_gold_awp', 'halloween_gold_shotgun',
+          'christmas_gold_knife', 'christmas_gold_sword', 'christmas_gold_axe', 'christmas_gold_scythe', 'christmas_gold_ak47', 'christmas_gold_m4a1', 'christmas_gold_awp', 'christmas_gold_shotgun',
+          'halloween_knife', 'halloween_sword', 'halloween_axe', 'halloween_scythe', 'halloween_ak47', 'halloween_m4a1', 'halloween_awp', 'halloween_shotgun',
+          'christmas_knife', 'christmas_sword', 'christmas_axe', 'christmas_scythe', 'christmas_ak47', 'christmas_m4a1', 'christmas_awp', 'christmas_shotgun']
+        && d.updatedAt is timestamp && d.updatedAt == request.time;
+    }
+    function validPendingPrize(id) {
+      return id in ['', 'tokens_20', 'tokens_100', 'restore_1', 'chest_gold_m4a1',
+          'halloween_tokens_100', 'halloween_tokens_250', 'halloween_restore_3',
+          'christmas_tokens_100', 'christmas_tokens_250', 'christmas_restore_3',
+          'halloween_gold_knife', 'halloween_gold_sword', 'halloween_gold_axe', 'halloween_gold_scythe', 'halloween_gold_ak47', 'halloween_gold_m4a1', 'halloween_gold_awp', 'halloween_gold_shotgun',
+          'christmas_gold_knife', 'christmas_gold_sword', 'christmas_gold_axe', 'christmas_gold_scythe', 'christmas_gold_ak47', 'christmas_gold_m4a1', 'christmas_gold_awp', 'christmas_gold_shotgun',
+          'halloween_knife', 'halloween_sword', 'halloween_axe', 'halloween_scythe', 'halloween_ak47', 'halloween_m4a1', 'halloween_awp', 'halloween_shotgun',
+          'christmas_knife', 'christmas_sword', 'christmas_axe', 'christmas_scythe', 'christmas_ak47', 'christmas_m4a1', 'christmas_awp', 'christmas_shotgun'];
+    }
+    // Existing documents can contain legacy fields. Updates may not change
+    // unknown fields, and unchanged data need not be revalidated on migration.
+    function validProgressUpdate(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return changed.hasOnly(['xp', 'tokens', 'streak', 'restoresLeft', 'availableChests',
+          'halloweenChests', 'christmasChests', 'ownedSkinIds', 'duplicateSkinCounts',
+          'equippedWeaponIds', 'equippedItemByWeaponId', 'dailyTasks', 'completedTasks',
+          'taskDay', 'lastCompletedDay', 'pendingChestPrizeId', 'revision', 'updatedAt'])
+        && after.keys().hasAll(['xp', 'tokens', 'streak', 'restoresLeft', 'availableChests',
+          'ownedSkinIds', 'equippedWeaponIds', 'equippedItemByWeaponId', 'completedTasks',
+          'taskDay', 'lastCompletedDay', 'pendingChestPrizeId', 'revision', 'updatedAt'])
+        && validCounter(after.revision) && after.revision == before.revision + 1
+        && after.updatedAt == request.time
+        && (!changed.hasAny(['xp']) || validCounter(after.xp))
+        && (!changed.hasAny(['tokens']) || validCounter(after.tokens))
+        && (!changed.hasAny(['streak']) || validCounter(after.streak))
+        && (!changed.hasAny(['restoresLeft']) || validCounter(after.restoresLeft))
+        && (!changed.hasAny(['availableChests']) || validCounter(after.availableChests))
+        && (!changed.hasAny(['halloweenChests']) || validCounter(after.halloweenChests))
+        && (!changed.hasAny(['christmasChests']) || validCounter(after.christmasChests))
+        && (!changed.hasAny(['ownedSkinIds', 'duplicateSkinCounts']) || (
+          after.ownedSkinIds is list && after.ownedSkinIds.size() <= 24
+          && after.ownedSkinIds.hasOnly(skinIds())
+          && validDuplicates(after.get('duplicateSkinCounts', {}), after.ownedSkinIds)))
+        && (!changed.hasAny(['equippedWeaponIds']) || (
+          after.equippedWeaponIds is list && after.equippedWeaponIds.size() <= 1
+          && after.equippedWeaponIds.hasOnly(weaponIds())))
+        && (!changed.hasAny(['equippedItemByWeaponId', 'ownedSkinIds']) || (
+          after.equippedItemByWeaponId is map
+          && after.equippedItemByWeaponId.keys().hasOnly(weaponIds())
+          && after.equippedItemByWeaponId.values().hasOnly(after.ownedSkinIds)))
+        && (!changed.hasAny(['dailyTasks', 'completedTasks', 'taskDay']) || (
+          validDay(after.taskDay) && validDailyTasks(after)))
+        && (!changed.hasAny(['lastCompletedDay']) || after.lastCompletedDay == '' || validDay(after.lastCompletedDay))
+        && (!changed.hasAny(['pendingChestPrizeId']) || validPendingPrize(after.pendingChestPrizeId));
+    }
+    // Opt-in public score summaries; private user documents stay restricted to owners and authorized admins.
+    function validLeaderboard(uid, d) {
+      let profile = get(/databases/$(database)/documents/users/$(uid)).data;
+      let progress = getAfter(/databases/$(database)/documents/users/$(uid)/progress/current).data;
+      return d.keys().hasAll(['name', 'avatar', 'xp', 'streak', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'avatar', 'xp', 'streak', 'updatedAt'])
+        && d.avatar in ['boy', 'girl']
+        && d.avatar == (profile.isFemale ? 'girl' : 'boy')
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 30
+        && validCounter(d.xp) && validCounter(d.streak)
+        && d.name == profile.name && d.xp == progress.xp && d.streak == progress.streak
+        && d.updatedAt == request.time;
+    }
+    match /leaderboard/{uid} {
+      allow get: if request.auth != null;
+      allow list: if request.auth != null && request.query.limit <= 50;
+      allow create: if activeOwner(uid) && validLeaderboard(uid, request.resource.data);
+      allow update: if (activeOwner(uid) || isAdmin()) && validLeaderboard(uid, request.resource.data);
+      allow delete: if owner(uid);
+    }
+    // Discoverable summaries are opt-in and separate from private profiles.
+    function validDirectory(uid, d) {
+      let p = get(/databases/$(database)/documents/users/$(uid)).data;
+      let g = getAfter(/databases/$(database)/documents/users/$(uid)/progress/current).data;
+      return d.keys().hasAll(['name', 'searchName', 'avatar', 'xp', 'streak', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'searchName', 'avatar', 'xp', 'streak', 'updatedAt'])
+        && d.avatar in ['boy', 'girl']
+        && d.avatar == (p.isFemale ? 'girl' : 'boy')
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 30
+        && d.searchName is string && d.searchName == d.name.lower()
+        && validCounter(d.xp) && validCounter(d.streak)
+        && d.name == p.name && d.xp == g.xp && d.streak == g.streak
+        && d.updatedAt == request.time;
+    }
+    match /playerDirectory/{uid} {
+      allow get: if request.auth != null;
+      allow list: if request.auth != null && request.query.limit <= 20;
+      allow create: if activeOwner(uid) && validDirectory(uid, request.resource.data);
+      allow update: if (activeOwner(uid) || isAdmin()) && validDirectory(uid, request.resource.data);
+      allow delete: if owner(uid);
+    }
+    function validPairId(id, a, b) {
+      return a is string && b is string && a != b
+        && a.matches('^[A-Za-z0-9_-]{1,128}$') && b.matches('^[A-Za-z0-9_-]{1,128}$')
+        && id == (a < b ? a + ':' + b : b + ':' + a);
+    }
+    function participant(d) {
+      return request.auth != null && request.auth.uid in d.members;
+    }
+    match /friendships/{pairId} {
+      // Queries must use array-contains for the signed-in UID and limit 100.
+      allow get: if participant(resource.data);
+      allow list: if participant(resource.data) && request.query.limit <= 100;
+      allow create: if request.auth != null && activeOwner(request.auth.uid)
+        && request.resource.data.keys().hasAll(['members', 'sender', 'recipient', 'status', 'createdAt', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['members', 'sender', 'recipient', 'status', 'createdAt', 'updatedAt'])
+        && request.resource.data.sender == request.auth.uid
+        && validPairId(pairId, request.resource.data.sender, request.resource.data.recipient)
+        && request.resource.data.members == [request.resource.data.sender, request.resource.data.recipient]
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && exists(/databases/$(database)/documents/playerDirectory/$(request.resource.data.sender))
+        && exists(/databases/$(database)/documents/playerDirectory/$(request.resource.data.recipient));
+      // Only the recipient may accept a pending request; neither party can rewrite identities.
+      allow update: if participant(resource.data) && activeOwner(request.auth.uid)
+        && request.auth.uid == resource.data.recipient
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+      // Either party may cancel, decline, or remove an existing relationship.
+      allow delete: if participant(resource.data);
+    }
+
+    function validAdjustment(uid, d) {
+      let before = get(/databases/$(database)/documents/users/$(uid)/progress/current).data;
+      let after = getAfter(/databases/$(database)/documents/users/$(uid)/progress/current).data;
+      let fields = ['adminUid', 'reason', 'oldXp', 'newXp', 'oldTokens', 'newTokens',
+        'oldStreak', 'newStreak', 'revision', 'createdAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && d.adminUid == request.auth.uid && d.reason is string
+        && d.reason.size() > 0 && d.reason.size() <= 200
+        && d.oldXp == before.xp && d.newXp == after.xp
+        && d.oldTokens == before.tokens && d.newTokens == after.tokens
+        && d.oldStreak == before.streak && d.newStreak == after.streak
+        && d.revision == after.revision && after.revision == before.revision + 1
+        && d.createdAt == request.time && after.updatedAt == request.time;
+    }
+
+    match /users/{uid} {
+      allow get: if owner(uid) || isAdmin();
+      allow create: if activeOwner(uid) && validProfile(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if activeOwner(uid) && validProfile(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'isFemale', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time;
+      allow list: if isAdmin() && request.query.limit <= 100;
+      allow delete: if false;
+
+      // Client-reported prototype decisions, not trusted anti-cheat records.
+      match /verificationAttempts/{attemptId} {
+        allow get, list: if owner(uid) || isAdmin();
+        allow create: if activeOwner(uid)
+          && request.resource.data.keys().hasAll(['category', 'taskDay', 'verdict', 'model', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['category', 'taskId', 'taskDay', 'verdict', 'model', 'createdAt', 'photoPath', 'videoPath', 'mediaStatus'])
+          && validMedia(uid, attemptId, request.resource.data)
+          && (!request.resource.data.keys().hasAny(['taskId']) || taskMatchesCategory(request.resource.data.taskId, request.resource.data.category))
+          && request.resource.data.category in ['Writing', 'Drawing', 'Photography', 'Paper folding / origami']
+          && request.resource.data.category in get(/databases/$(database)/documents/users/$(uid)).data.hobbies
+          && validDay(request.resource.data.taskDay)
+          && request.resource.data.verdict in ['APPROVED', 'REJECTED']
+          && request.resource.data.model == 'gemini-4-hydrogen'
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+
+      // User-visible journals are atomically linked to the progress revision.
+      // Client-reported: rules validate the delta, not trusted gameplay.
+      match /activityHistory/{id} {
+        allow get, list: if owner(uid) || isAdmin();
+        allow create: if activeOwner(uid)
+          && request.resource.data.keys().hasOnly(['kind','itemId','label','quantity','revision','day','coinDelta','xpDelta','restoreDelta','regularChestDelta','halloweenChestDelta','christmasChestDelta','createdAt','attemptId','late'])
+          && validHistory(uid, id, request.resource.data)
+          && validActivity(uid, request.resource.data);
+        allow update, delete: if false;
+      }
+      match /transactions/{id} {
+        allow get, list: if owner(uid) || isAdmin();
+        allow create: if activeOwner(uid)
+          && request.resource.data.keys().hasOnly(['kind','itemId','label','quantity','revision','day','coinDelta','xpDelta','restoreDelta','regularChestDelta','halloweenChestDelta','christmasChestDelta','createdAt'])
+          && request.resource.data.kind in ['chest_purchase','chest_open','chest_reward','skin_purchase','duplicate_exchange']
+          && validHistory(uid, id, request.resource.data);
+        allow update, delete: if false;
+      }
+
+      // Dashboard writes an append-only adjustment record in the same transaction.
+      match /adminAdjustments/{adjustmentId} {
+        allow get, list: if isAdmin();
+        allow create: if isAdmin() && validAdjustment(uid, request.resource.data);
+        allow update, delete: if false;
+      }
+
+      match /progress/{progressId} {
+        allow get: if (owner(uid) || isAdmin()) && progressId == 'current';
+        allow create: if activeOwner(uid) && progressId == 'current'
+          && validProgress(request.resource.data)
+          && request.resource.data.revision == 0
+          && request.resource.data.xp == 0 && request.resource.data.tokens == 0
+          && request.resource.data.streak == 0 && request.resource.data.restoresLeft == 0
+          && request.resource.data.availableChests == 0
+          && request.resource.data.halloweenChests == 0
+          && request.resource.data.christmasChests == 0
+          && request.resource.data.ownedSkinIds.size() == 0
+          && request.resource.data.duplicateSkinCounts is map
+          && request.resource.data.duplicateSkinCounts.size() == 0
+          && request.resource.data.equippedWeaponIds.size() == 0
+          && request.resource.data.equippedItemByWeaponId.size() == 0
+          && request.resource.data.completedTasks.size() == 0
+          && request.resource.data.dailyTasks is list && request.resource.data.dailyTasks.size() == 0
+          && request.resource.data.pendingChestPrizeId == ''
+          && request.resource.data.lastCompletedDay == '';
+        allow update: if progressId == 'current'
+          && (activeOwner(uid) || isAdmin())
+          && request.resource.data.revision == resource.data.revision + 1
+          // Owners may equip zero or one weapon. Admin reward adjustments can
+          // leave legacy multi-weapon saves untouched until the owner loads the app.
+          && ((activeOwner(uid) && request.resource.data.keys().hasAll(['halloweenChests', 'christmasChests', 'duplicateSkinCounts', 'dailyTasks'])
+              && request.resource.data.equippedWeaponIds.size() <= 1)
+            || (isAdmin() && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(['xp', 'tokens', 'streak', 'revision', 'updatedAt'])))
+          && validProgressUpdate(resource.data, request.resource.data);
+        allow list, delete: if false;
+      }
+    }
+  }
+}

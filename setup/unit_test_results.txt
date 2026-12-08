@@ -1,0 +1,110 @@
+
+> test
+> node --test logic.test.js
+
+TAP version 13
+# Subtest: catalog and default probabilities match app
+ok 1 - catalog and default probabilities match app
+  ---
+  duration_ms: 1.156777
+  type: 'test'
+  ...
+# Subtest: PHT calendar changes at 16:00 UTC
+ok 2 - PHT calendar changes at 16:00 UTC
+  ---
+  duration_ms: 0.402948
+  type: 'test'
+  ...
+# Subtest: preserve inventory and reset daily tasks and stale streak
+ok 3 - preserve inventory and reset daily tasks and stale streak
+  ---
+  duration_ms: 1.139852
+  type: 'test'
+  ...
+# Subtest: configuration bounds and zero weight validation
+ok 4 - configuration bounds and zero weight validation
+  ---
+  duration_ms: 0.897457
+  type: 'test'
+  ...
+# Subtest: weighted selection boundary and zero exclusion
+ok 5 - weighted selection boundary and zero exclusion
+  ---
+  duration_ms: 0.272924
+  type: 'test'
+  ...
+# Subtest: reveal assigns unique server-timed tasks with snapshot rewards
+ok 6 - reveal assigns unique server-timed tasks with snapshot rewards
+  ---
+  duration_ms: 0.500486
+  type: 'test'
+  ...
+# Subtest: new task settings do not modify existing task rewards; day cap changes next midnight
+ok 7 - new task settings do not modify existing task rewards; day cap changes next midnight
+  ---
+  duration_ms: 0.232076
+  type: 'test'
+  ...
+# Subtest: reward is server-calculated and cannot be granted twice
+ok 8 - reward is server-calculated and cannot be granted twice
+  ---
+  duration_ms: 1.187658
+  type: 'test'
+  ...
+# Subtest: late reward uses server receipt timestamp, not AI completion time
+ok 9 - late reward uses server receipt timestamp, not AI completion time
+  ---
+  duration_ms: 0.433035
+  type: 'test'
+  ...
+# Subtest: invalid and forged purchases refused
+ok 10 - invalid and forged purchases refused
+  ---
+  duration_ms: 0.488036
+  type: 'test'
+  ...
+# Subtest: seasonal disabled blocks purchases, preserves existing chest
+ok 11 - seasonal disabled blocks purchases, preserves existing chest
+  ---
+  duration_ms: 0.219341
+  type: 'test'
+  ...
+# Subtest: server chooses pending prize and collects it exactly once
+ok 12 - server chooses pending prize and collects it exactly once
+  ---
+  duration_ms: 0.207905
+  type: 'test'
+  ...
+# Subtest: duplicate and exchange protect permanent copy
+ok 13 - duplicate and exchange protect permanent copy
+  ---
+  duration_ms: 0.131634
+  type: 'test'
+  ...
+# Subtest: unowned skin equip and seasonal direct purchase refused
+ok 14 - unowned skin equip and seasonal direct purchase refused
+  ---
+  duration_ms: 0.108771
+  type: 'test'
+  ...
+# Subtest: legacy seasonal pending prize resolves to original skin
+ok 15 - legacy seasonal pending prize resolves to original skin
+  ---
+  duration_ms: 0.103328
+  type: 'test'
+  ...
+# Subtest: arbitrary client commands cannot award task rewards or set balance
+ok 16 - arbitrary client commands cannot award task rewards or set balance
+  ---
+  duration_ms: 0.148998
+  type: 'test'
+  ...
+1..16
+# tests 16
+# suites 0
+# pass 16
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 85.165895
